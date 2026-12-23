@@ -3,6 +3,14 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](http://semver.org/).
 ----
 
+## [v3.5.1] - 2026-12-23
+
+### Fix
+- require patched pint and phpunit releases
+
+### Ci
+- drop PHP 8.2 and 8.3 from test matrix
+
 ## [v3.5.0] - 2026-11-02
 
 ### Chore!
