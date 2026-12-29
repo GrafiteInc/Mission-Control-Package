@@ -46,6 +46,32 @@ $issueService->log('Anything you want to say goes here', 'tag');
 
 Tags can be any terminology you want, to help sort through your issues.
 
+##### What leaves your application
+
+Each exception and log sends the following to Mission Control:
+
+| Data | Details |
+|---|---|
+| Message | The exception or log message, exactly as written, and the log's tag |
+| Exception | The file path, line number and stack trace. Arguments in the stack trace are removed |
+| Source code | 15 lines either side of the line which threw the exception, each limited to 500 bytes |
+| Request | Method, URI, query string, referer, user agent, host, time and remote IP address |
+| Server | Server name, server software and the application's base path |
+| Headers | Only `Accept`, `Accept-Encoding`, `Accept-Language`, `Cache-Control`, `Host`, `Origin`, `Referer`, `User-Agent` and `X-Requested-With` |
+
+The values of sensitive URL parameters are replaced with `[redacted]`. Those are any whose name contains `password`, `passwd`, `secret`, `token`, `apikey` (or `api_key`), `auth`, `signature`, `credential`, `session` or `sessid`, or is exactly `key`, `code`, `otp`, `sig` or `pwd`.
+
+Messages, source code and URL paths (ex. `/reset-password/{token}`) are not redacted, so avoid placing secrets in them.
+
+You can adjust what is sent:
+
+```
+$issueService = (new IssueService('{API Token}', '{Project Key}'))
+    ->withoutSource()                 // Do not send any source code
+    ->redactParameters(['email'])     // Redact more URL parameters
+    ->allowHeaders(['X-Request-Id']); // Send more headers
+```
+
 ### NotifyService
 
 You can easily give yourself tagged notifications for your applications through this handy service.
