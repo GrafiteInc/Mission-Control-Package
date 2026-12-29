@@ -19,21 +19,26 @@ class JavaScriptService extends BaseService
     }
 
     /**
-     * Override the details of the request.
+     * Render the script which reports JavaScript errors.
      *
-     * @param array $values
-     * @return self
+     * @return string
      */
     public function render()
     {
-        $uuid = $this->uuid;
-        $key = $this->key;
-        $url = $this->missionControlDomain('webhook');
+        $uuid = rawurlencode((string) $this->uuid);
+        $key = rawurlencode((string) $this->key);
+
+        // Encoded as a JavaScript string, quotes included, so that
+        // no value can break out of the string or the script tag.
+        $endpoint = json_encode(
+            $this->missionControlDomain("webhook/{$uuid}/issue") . "?key={$key}",
+            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR
+        );
 
         $script = <<<EOL
 window.addEventListener('error', function (event) {
     const xhttp = new XMLHttpRequest();
-    xhttp.open("POST", "${url}/api/webhook/${uuid}/issue?key=${key}", true);
+    xhttp.open("POST", {$endpoint}, true);
     xhttp.setRequestHeader("Content-Type", "application/json; charset=UTF-8");
     xhttp.send(JSON.stringify({
         source: 'JavaScript',
