@@ -16,6 +16,8 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 ### Chore!
 - require PHP >=8.3 and update dependencies
 
+> **Compatibility:** this release raised the minimum PHP version, which should have been a major release. Composer keeps applications on older versions of PHP at an earlier release. From now on, dropping support for a PHP or Laravel version will only happen in a major release.
+
 ### Chore
 - version updates
 

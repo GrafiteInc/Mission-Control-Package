@@ -10,13 +10,27 @@ Grafite's Mission Control is an elegant Application Performance Management syste
 
 ## Requirements
 
-1. PHP 7.3+
+1. PHP 8.3+
+
+This works in any PHP application. In Laravel applications you may prefer [Mission Control Laravel](https://github.com/GrafiteInc/Mission-Control-Laravel), which uses this package.
 
 ### Composer
 
 ```php
 composer require grafite/mission-control
 ```
+
+### When Mission Control cannot be reached
+
+Reporting never breaks your application. The methods which send something return `true` when Mission Control accepted it. Otherwise they return `false` and write the reason to the PHP error log.
+
+Each attempt is limited to 5 seconds. Connection failures, server errors and rate limits are tried up to three times.
+
+There are three exceptions to this:
+
+- A missing token or key always throws an `Exception`.
+- `SecurityService::recordThreat()` returns the details of the threat whether or not they were delivered, so that you can still act on it.
+- `SecurityService::lookup()` throws an `Illuminate\Http\Client\ConnectionException` or `Illuminate\Http\Client\RequestException`. An empty answer means the IP address is not allowed, so decide for yourself what happens to visitors when there is no answer.
 
 ### IssueService
 
@@ -92,11 +106,13 @@ echo (new Grafite\MissionControl\JavaScriptService($uuid, $key))->render();
 
 ### PerformanceService
 
-Add this cron job to enable PerformanceService which scans your system to report back to mission control the state of your server.
+Add this cron job to enable PerformanceService which scans your system to report back to mission control the state of your server. It measures the CPU for 5 seconds, and supports Linux and macOS. The `free` command is required, which macOS does not include.
 
 ```
-*/5 * * * * /{app-path}/vendor/bin/performance {API token}
+*/5 * * * * /{app-path}/vendor/bin/performance {API token} {Project Key}
 ```
+
+The command exits with `0` once the report is accepted, `1` if it could not be measured or sent, and `2` if an argument is missing.
 
 ## License
 Mission Control PHP Package is open-sourced software licensed under the [MIT license](http://opensource.org/licenses/MIT)

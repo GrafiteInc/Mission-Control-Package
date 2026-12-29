@@ -19,6 +19,23 @@ You can do some things to increase the chance that your pull request is accepted
  * Follow the conventions used in the project.
  * Remember about tests and documentation.
 
+## Checks
+
+These run for every pull request, on each supported version of PHP:
+
+ * `vendor/bin/phpunit`
+ * `vendor/bin/phpstan`
+
+## Versioning
+
+We follow [Semantic Versioning](http://semver.org/). These need a major release, with notes on how to migrate:
+
+ * Dropping support for a PHP or Laravel version.
+ * Removing or changing public or protected methods and properties. Mark them as `@deprecated` first.
+ * Adding return types to methods which can be overridden.
+
+When the supported PHP versions change, update `composer.json`, `README.md` and the GitHub Actions matrix together.
+
 ## Naming Conventions
 
  * Use camelCase, not underscores, for variable, function and method names, arguments.
