@@ -3,91 +3,67 @@
 namespace Grafite\MissionControl;
 
 use Exception;
-use Illuminate\Support\Facades\Http;
-use Grafite\MissionControl\BaseService;
-use Grafite\MissionControl\IssueService;
-use Illuminate\Http\Client\ConnectionException;
 use Grafite\MissionControl\Analyzers\PerformanceAnalyzer;
 
-class PerformanceService extends BaseService
+class PerformanceService extends AbstractReportingService
 {
-    public $token;
-    public $key;
-    public $curl;
+    /**
+     * @var \Grafite\MissionControl\Analyzers\PerformanceAnalyzer
+     */
     public $performanceAnalyzer;
+
+    /**
+     * @var \Grafite\MissionControl\IssueService
+     */
     public $issueService;
-    protected $missionControlUrl;
 
-    public function __construct($token = null, $key = null)
+    public function __construct(?string $token = null, ?string $key = null, ?PerformanceAnalyzer $performanceAnalyzer = null)
     {
-        $this->token = $token;
-        $this->key = $key;
+        parent::__construct($token, $key);
 
-        $this->performanceAnalyzer = new PerformanceAnalyzer;
-        $this->issueService = new IssueService($this->token, $this->key);
-        $this->missionControlUrl = $this->missionControlDomain('performance');
+        $this->performanceAnalyzer = $performanceAnalyzer ?? new PerformanceAnalyzer;
+        $this->issueService = new IssueService($token, $key);
     }
 
     /**
-     * Send the exception to Mission control.
+     * Measure the server and send the results to Mission Control.
      *
-     * @param Exeption $exception
+     * @return bool Whether Mission Control accepted the report.
      *
-     * @return bool
+     * @throws \Exception When the token or key is missing.
      */
     public function sendPerformance()
     {
-        $headers = [
-            'Authorization' => 'Bearer ' . $this->token,
-            'key' => $this->key,
-        ];
+        // Collecting takes a few seconds, so check the credentials first.
+        $this->transport();
 
-        if (is_null($this->token)) {
-            throw new Exception("Missing token", 1);
+        $performance = $this->getPerformance();
+
+        if (is_null($performance)) {
+            return false;
         }
 
-        if (is_null($this->key)) {
-            throw new Exception("Missing key", 1);
-        }
-
-        $query = $this->getPerformance();
-
-        try {
-            $response = Http::withHeaders($headers)->retry(3, 100)->post($this->missionControlUrl, $query);
-
-            if ($response->status() != 200) {
-                $this->error($response->reason());
-            }
-
-            return true;
-        } catch (ConnectionException $th) {
-            // There is no need to log this as an issue.
-        }
+        return $this->deliver('performance', $performance);
     }
 
     /**
      * Collect data and set report details.
      *
-     * @return array
+     * @return array{memory: float, storage: float, cpu: int}|null Null when the server could not be measured.
      */
     public function getPerformance()
     {
         try {
-            $cpu = $this->performanceAnalyzer->getCpu();
-
-            // Because it could be a false 0 value.
-            if ($cpu === 0) {
-                sleep(3);
-                $cpu = $this->performanceAnalyzer->getCpu();
-            }
-
             return [
                 'memory' => $this->performanceAnalyzer->getMemory(),
                 'storage' => $this->performanceAnalyzer->getStorage(),
-                'cpu' => $cpu,
+                'cpu' => $this->performanceAnalyzer->getCpu(),
             ];
         } catch (Exception $e) {
+            $this->error("Unable to measure performance: {$e->getMessage()}");
             $this->issueService->exception($e);
+
+            return null;
         }
     }
 }

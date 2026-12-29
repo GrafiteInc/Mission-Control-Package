@@ -2,12 +2,9 @@
 
 namespace Grafite\MissionControl;
 
-use Exception;
-use Illuminate\Support\Facades\Http;
-use Grafite\MissionControl\BaseService;
-use Illuminate\Http\Client\ConnectionException;
+use Throwable;
 
-class IssueService extends BaseService
+class IssueService extends AbstractReportingService
 {
     /**
      * Lines of source sent either side of the failing line.
@@ -36,20 +33,15 @@ class IssueService extends BaseService
      */
     const SENSITIVE_PATTERN = '/password|passwd|secret|token|apikey|auth(?!or(?!i))|signature|credential|session|sessid/';
 
-    public $token;
-
-    public $key;
-
-    public $curl;
-
+    /**
+     * @var array<string, mixed>
+     */
     public $baseRequest;
-
-    protected $missionControlUrl;
 
     /**
      * The only request headers which are sent, in lowercase.
      *
-     * @var array
+     * @var array<int, string>
      */
     protected $allowedHeaders = [
         'accept',
@@ -66,7 +58,7 @@ class IssueService extends BaseService
     /**
      * Parameters which are sensitive when their name is exactly one of these.
      *
-     * @var array
+     * @var array<int, string>
      */
     protected $sensitiveParameters = ['key', 'code', 'otp', 'sig', 'pwd'];
 
@@ -77,21 +69,20 @@ class IssueService extends BaseService
      */
     protected $includeSource = true;
 
-    public function __construct($token = null, $key = null)
+    public function __construct(?string $token = null, ?string $key = null)
     {
-        $this->token = $token;
-        $this->key = $key;
-        $this->missionControlUrl = $this->missionControlDomain('issue');
+        parent::__construct($token, $key);
+
         $this->baseRequest = $this->defaultRequest();
     }
 
     /**
      * Override the details of the request.
      *
-     * @param array $values
+     * @param  array<string, mixed>  $values
      * @return self
      */
-    public function setBaseRequest($values)
+    public function setBaseRequest(array $values)
     {
         $this->baseRequest = $values;
 
@@ -101,7 +92,7 @@ class IssueService extends BaseService
     /**
      * Send additional request headers with each report.
      *
-     * @param array $names
+     * @param  array<int, string>  $names
      * @return self
      */
     public function allowHeaders(array $names)
@@ -114,7 +105,7 @@ class IssueService extends BaseService
     /**
      * Redact the values of additional URL parameters.
      *
-     * @param array $names
+     * @param  array<int, string>  $names
      * @return self
      */
     public function redactParameters(array $names)
@@ -137,89 +128,45 @@ class IssueService extends BaseService
     }
 
     /**
-     * Send the exception to Mission control.
+     * Send the exception to Mission Control.
      *
-     * @param Exeption $exception
+     * @param  \Throwable  $exception
+     * @return bool Whether Mission Control accepted the report.
      *
-     * @return bool
+     * @throws \Exception When the token or key is missing.
      */
-    public function exception($exception)
+    public function exception(Throwable $exception)
     {
-        $headers = [
-            'Authorization' => 'Bearer ' . $this->token,
-            'key' => $this->key,
-        ];
-
-        if (is_null($this->token)) {
-            throw new Exception("Missing token", 1);
-        }
-
-        if (is_null($this->key)) {
-            throw new Exception("Missing key", 1);
-        }
-
-        $query = $this->processException($exception);
-
-        $response = Http::withHeaders($headers)->retry(3, 100)->post($this->missionControlUrl, $query);
-
-        if ($response->status() != 200) {
-            $this->error($response->reason());
-        }
-
-        return true;
+        return $this->deliver('issue', $this->processException($exception));
     }
 
     /**
-     * Send the log to Mission Control
+     * Send the log to Mission Control.
      *
-     * @param  string $message
-     * @param  string $tag
+     * @param  mixed  $message
+     * @param  string|null  $tag
+     * @return bool Whether Mission Control accepted the report.
      *
-     * @return bool
+     * @throws \Exception When the token or key is missing.
      */
-    public function log($message, $tag)
+    public function log(mixed $message, ?string $tag)
     {
-        $headers = [
-            'Authorization' => 'Bearer ' . $this->token,
-            'key' => $this->key,
-        ];
-
-        if (is_null($this->token)) {
-            throw new Exception("Missing token", 1);
-        }
-
-        if (is_null($this->key)) {
-            throw new Exception("Missing key", 1);
-        }
-
-        $query = $this->processLog($message, $tag);
-
-        try {
-            $response = Http::withHeaders($headers)->retry(3, 100)->post($this->missionControlUrl, $query);
-
-            if ($response->status() != 200) {
-                $this->error($response->reason());
-            }
-
-            return true;
-        } catch (ConnectionException $th) {
-            // There is no need to log this as an issue.
-        }
+        return $this->deliver('issue', $this->processLog($message, $tag));
     }
 
     /**
      * Collect data and set report details.
      *
-     * @param Exception $exception
+     * @param  \Throwable  $exception
      *
-     * @return array
+     * @return array<string, mixed>
      */
-    public function processException($exception)
+    public function processException(Throwable $exception)
     {
         $requestDetails = [
             'type' => 'exception',
             'data' => json_encode([
-                'exception_content' => $exception->getMessage() ?? 'No message',
+                'exception_content' => $exception->getMessage(),
                 'exception_trace' => $this->trace($exception),
                 'exception_file' => $exception->getFile(),
                 'exception_line' => $exception->getLine(),
@@ -234,12 +181,12 @@ class IssueService extends BaseService
     /**
      * Collect data and set report details.
      *
-     * @param String $message
-     * @param String $tag
+     * @param  mixed  $message
+     * @param  string|null  $tag
      *
-     * @return array
+     * @return array<string, mixed>
      */
-    public function processLog($message, $tag)
+    public function processLog(mixed $message, ?string $tag)
     {
         $requestDetails = [
             'type' => 'log',
@@ -256,7 +203,7 @@ class IssueService extends BaseService
     /**
      * Collect basic server info
      *
-     * @return array
+     * @return array<string, mixed>
      */
     public function defaultRequest()
     {
@@ -279,11 +226,10 @@ class IssueService extends BaseService
      * Get the server value or pass back the default
      *
      * @param  string $index
-     * @param  string $default
-     *
-     * @return string
+     * @param  mixed  $default
+     * @return mixed
      */
-    public function server($index, $default)
+    public function server(string $index, mixed $default)
     {
         return (isset($_SERVER[$index])) ? $_SERVER[$index] : $default;
     }
@@ -292,7 +238,7 @@ class IssueService extends BaseService
      * Define the headers from the request, limited to
      * those which are allowed to leave the application.
      *
-     * @return array
+     * @return array<string, mixed>
      */
     public function headers()
     {
@@ -321,9 +267,9 @@ class IssueService extends BaseService
      *
      * @param \Throwable $exception
      *
-     * @return array
+     * @return array<int, array<string, mixed>>
      */
-    protected function trace($exception)
+    protected function trace(Throwable $exception): array
     {
         return array_map(function ($frame) {
             unset($frame['args']);
@@ -341,7 +287,7 @@ class IssueService extends BaseService
      *
      * @return string|null
      */
-    protected function sourceExcerpt($file, $line)
+    protected function sourceExcerpt(string $file, int $line): ?string
     {
         if (! $this->includeSource || $line < 1 || ! is_file($file) || ! is_readable($file)) {
             return null;
@@ -382,11 +328,11 @@ class IssueService extends BaseService
     /**
      * Redact the request details which can contain query strings.
      *
-     * @param array $request
+     * @param  array<string, mixed>  $request
      *
-     * @return array
+     * @return array<string, mixed>
      */
-    protected function redactRequest($request)
+    protected function redactRequest(array $request): array
     {
         foreach (self::URL_FIELDS as $field) {
             if (isset($request[$field]) && is_string($request[$field])) {
@@ -405,7 +351,7 @@ class IssueService extends BaseService
      *
      * @return string
      */
-    protected function redactUrl($url, $depth = 0)
+    protected function redactUrl(string $url, int $depth = 0): string
     {
         $redacted = preg_replace_callback('/(^|[?&])([^=&?#]+)=([^&#]*)/', function ($match) use ($depth) {
             [, $separator, $name, $value] = $match;
@@ -442,7 +388,7 @@ class IssueService extends BaseService
      *
      * @return bool
      */
-    protected function isSensitiveParameter($name)
+    protected function isSensitiveParameter(string $name): bool
     {
         $name = strtolower(urldecode($name));
 

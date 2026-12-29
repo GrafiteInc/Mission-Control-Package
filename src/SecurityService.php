@@ -2,152 +2,71 @@
 
 namespace Grafite\MissionControl;
 
-use Exception;
-use Illuminate\Support\Facades\Http;
-use Grafite\MissionControl\BaseService;
-use Illuminate\Http\Client\ConnectionException;
-
-class SecurityService extends BaseService
+class SecurityService extends AbstractReportingService
 {
-    public $token;
-
-    public $key;
-
-    public $curl;
-
-    protected $missionControlUrl;
-
-    public function __construct($token = null, $key = null)
-    {
-        $this->token = $token;
-        $this->key = $key;
-    }
-
     /**
      * Mark an IP as a bad or not bad Actor.
      *
-     * @param Exeption $exception
+     * @param  string  $ipAddress
+     * @param  string  $type  Either flag or unflag
+     * @return bool Whether Mission Control accepted the change.
      *
-     * @return bool
+     * @throws \Exception When the token or key is missing.
      */
-    public function flag(string $ipAddress, $type = 'flag')
+    public function flag(string $ipAddress, string $type = 'flag')
     {
-        $this->missionControlUrl = $this->missionControlDomain('security/flag');
-
-        $headers = [
-            'Authorization' => 'Bearer ' . $this->token,
-            'key' => $this->key,
-        ];
-
-        if (is_null($this->token)) {
-            throw new Exception("Missing token", 1);
-        }
-
-        if (is_null($this->key)) {
-            throw new Exception("Missing key", 1);
-        }
-
-        $query = [
+        return $this->deliver('security/flag', [
             'type' => $type,
             'address' => $ipAddress,
-        ];
-
-        try {
-            $response = Http::withHeaders($headers)->retry(3, 100)->post($this->missionControlUrl, $query);
-
-            if ($response->status() != 200) {
-                $this->error($response->reason());
-            }
-
-            return true;
-        } catch (ConnectionException $th) {
-            // There is no need to log this as an issue.
-        }
+        ]);
     }
 
     /**
      * Send the request details of the threat.
      *
-     * @param Exeption $exception
+     * The details are returned even if they could not be delivered, so
+     * the application can still act on a threat during an outage.
      *
-     * @return bool
+     * @param  string  $type
+     * @param  array<array-key, mixed>  $payload
+     * @return array{type: string, data: array<string, mixed>}
+     *
+     * @throws \Exception When the token or key is missing.
      */
     public function recordThreat(string $type, array $payload)
     {
-        $this->missionControlUrl = $this->missionControlDomain('security/threat');
-
-        $headers = [
-            'Authorization' => 'Bearer ' . $this->token,
-            'key' => $this->key,
-        ];
-
-        if (is_null($this->token)) {
-            throw new Exception("Missing token", 1);
-        }
-
-        if (is_null($this->key)) {
-            throw new Exception("Missing key", 1);
-        }
-
-        $query = [
+        $threat = [
             'type' => $type,
             'data' => array_merge(['input' => $payload], (new IssueService())->defaultRequest()),
         ];
 
-        try {
-            $response = Http::withHeaders($headers)->retry(3, 100)->post($this->missionControlUrl, $query);
+        $this->deliver('security/threat', $threat);
 
-            if ($response->status() != 200) {
-                $this->error($response->reason());
-            }
-
-            return $query;
-        } catch (ConnectionException $th) {
-            // There is no need to log this as an issue.
-        }
+        return $threat;
     }
 
     /**
      * Lookup IP for access.
      *
-     * @param Exeption $exception
+     * Failures are thrown, because an empty answer means that the
+     * IP is not allowed and an outage would block every visitor.
      *
-     * @return bool
+     * @param  string  $ipAddress
+     * @return array{mixed, mixed} The results of the IP and country checks.
+     *
+     * @throws \Exception When the token or key is missing.
+     * @throws \Illuminate\Http\Client\ConnectionException
+     * @throws \Illuminate\Http\Client\RequestException
      */
     public function lookup(string $ipAddress)
     {
-        $this->missionControlUrl = $this->missionControlDomain('security/lookup');
-
-        $headers = [
-            'Authorization' => 'Bearer ' . $this->token,
-            'key' => $this->key,
-        ];
-
-        if (is_null($this->token)) {
-            throw new Exception("Missing token", 1);
-        }
-
-        if (is_null($this->key)) {
-            throw new Exception("Missing key", 1);
-        }
-
-        $query = [
+        $response = $this->transmit('security/lookup', [
             'address' => $ipAddress,
+        ]);
+
+        return [
+            $response->json('ip'),
+            $response->json('country'),
         ];
-
-        try {
-            $response = Http::withHeaders($headers)->retry(3, 100)->post($this->missionControlUrl, $query);
-
-            if ($response->status() != 200) {
-                $this->error($response->reason());
-            }
-
-            return [
-                $response->json('ip'),
-                $response->json('country'),
-            ];
-        } catch (ConnectionException $th) {
-            // There is no need to log this as an issue.
-        }
     }
 }

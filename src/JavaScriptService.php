@@ -2,17 +2,23 @@
 
 namespace Grafite\MissionControl;
 
-use Grafite\MissionControl\BaseService;
-
 class JavaScriptService extends BaseService
 {
+    /**
+     * @var string|null
+     *
+     * @deprecated Reading or changing this from outside of the service will not be possible in v4.
+     */
     public $uuid;
 
+    /**
+     * @var string|null
+     *
+     * @deprecated Reading or changing this from outside of the service will not be possible in v4.
+     */
     public $key;
 
-    protected $missionControlUrl;
-
-    public function __construct($uuid, $key)
+    public function __construct(?string $uuid, ?string $key)
     {
         $this->uuid = $uuid;
         $this->key = $key;
@@ -25,8 +31,8 @@ class JavaScriptService extends BaseService
      */
     public function render()
     {
-        $uuid = rawurlencode((string) $this->uuid);
-        $key = rawurlencode((string) $this->key);
+        $uuid = rawurlencode($this->uuid ?? '');
+        $key = rawurlencode($this->key ?? '');
 
         // Encoded as a JavaScript string, quotes included, so that
         // no value can break out of the string or the script tag.
