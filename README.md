@@ -24,13 +24,35 @@ composer require grafite/mission-control
 
 Reporting never breaks your application. The methods which send something return `true` when Mission Control accepted it. Otherwise they return `false` and write the reason to the PHP error log.
 
-Each attempt is limited to 5 seconds. Connection failures, server errors and rate limits are tried up to three times.
+Connection failures, server errors and rate limits are tried up to three times. All of the attempts together are limited to 5 seconds, and connecting to 2 seconds each time. Every service lets you change that:
+
+```
+(new NotifyService('{API Token}', '{Project Key}'))
+    ->withTimeout(3, 1) // 3 seconds in total, 1 for each connection
+    ->send('This is a title', 'info', 'This is a custom message');
+```
 
 There are three exceptions to this:
 
 - A missing token or key always throws an `Exception`.
 - `SecurityService::recordThreat()` returns the details of the threat whether or not they were delivered, so that you can still act on it.
 - `SecurityService::lookup()` throws an `Illuminate\Http\Client\ConnectionException` or `Illuminate\Http\Client\RequestException`. An empty answer means the IP address is not allowed, so decide for yourself what happens to visitors when there is no answer.
+
+### Sending after the response
+
+Reports are sent immediately by default, so a slow connection to Mission Control can hold up a visitor. You can choose when they are sent instead. In a Laravel application, place this in the `boot` method of a service provider:
+
+```
+use Grafite\MissionControl\AbstractReportingService;
+
+use function Illuminate\Support\defer;
+
+AbstractReportingService::deferUsing(fn ($send) => defer($send, always: true));
+```
+
+Without `always`, Laravel skips the reports of any request which ends in an error.
+
+This applies to every service in the application. The methods which send something then return `true` once the report is handed over, as it is not known yet if Mission Control will accept it. Failures are still written to the PHP error log. `SecurityService::lookup()` is never deferred, because you need its answer.
 
 ### IssueService
 
@@ -102,6 +124,18 @@ Want to get notified when users have JavaScript issues, just place this at the e
 
 ```
 echo (new Grafite\MissionControl\JavaScriptService($uuid, $key))->render();
+```
+
+Each page load reports up to 10 errors, and the same error at most once a minute. You can change those limits, or only report the errors of some page loads:
+
+```
+new Grafite\MissionControl\JavaScriptService(
+    $uuid,
+    $key,
+    sampleRate: 0.5,      // Report errors for half of all page loads, defaults to 1
+    maxReports: 5,        // Errors per page load, defaults to 10
+    duplicateWindow: 300, // Seconds before the same error is reported again, defaults to 60
+);
 ```
 
 ### PerformanceService

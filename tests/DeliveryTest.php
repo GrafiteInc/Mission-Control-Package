@@ -4,9 +4,11 @@ namespace Tests;
 
 use Exception;
 use Throwable;
+use InvalidArgumentException;
 use Illuminate\Support\Sleep;
 use Orchestra\Testbench\TestCase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Route;
 use Grafite\MissionControl\IssueService;
 use Grafite\MissionControl\QueueService;
 use Grafite\MissionControl\StatsService;
@@ -17,6 +19,7 @@ use Illuminate\Http\Client\RequestException;
 use Grafite\MissionControl\DependencyService;
 use Grafite\MissionControl\PerformanceService;
 use Illuminate\Http\Client\ConnectionException;
+use Grafite\MissionControl\AbstractReportingService;
 use Grafite\MissionControl\Analyzers\PerformanceAnalyzer;
 
 /**
@@ -40,6 +43,8 @@ class DeliveryTest extends TestCase
 
     public function tearDown(): void
     {
+        AbstractReportingService::deferUsing(null);
+
         ini_set('error_log', $this->previousLog);
         unlink($this->log);
 
@@ -205,6 +210,165 @@ class DeliveryTest extends TestCase
 
         $this->assertSame(2, $options['connect_timeout']);
         $this->assertSame(5, $options['timeout']);
+    }
+
+    public function testTimeoutsCanBeChanged()
+    {
+        $options = [];
+
+        Http::fake(function ($request, $sent) use (&$options) {
+            $options[] = [$sent['connect_timeout'], $sent['timeout']];
+
+            return Http::response(['ip' => true, 'country' => true]);
+        });
+
+        (new NotifyService('foo', 'bar'))->withTimeout(10, 4)->send('Title', 'info', 'Message');
+        (new SecurityService('foo', 'bar'))->withTimeout(1)->lookup('1.1.1.1');
+
+        $this->assertSame([[4, 10], [1, 1]], $options);
+    }
+
+    /**
+     * Zero would mean waiting forever.
+     */
+    public function testTimeoutsMustBeAboveZero()
+    {
+        $service = new NotifyService('foo', 'bar');
+
+        $this->assertInstanceOf(InvalidArgumentException::class, $this->thrownBy(fn () => $service->withTimeout(0)));
+        $this->assertInstanceOf(InvalidArgumentException::class, $this->thrownBy(fn () => $service->withTimeout(5, 0)));
+    }
+
+    public function testRetriesShareTheTimeout()
+    {
+        $timeouts = [];
+
+        Http::fake(function ($request, $options) use (&$timeouts) {
+            $timeouts[] = $options['timeout'];
+            usleep(200000);
+
+            return Http::response('', 500);
+        });
+
+        $this->assertFalse((new NotifyService('foo', 'bar'))->withTimeout(1)->send('Title', 'info', 'Message'));
+
+        // There is not enough time left for a third attempt.
+        $this->assertCount(2, $timeouts);
+        $this->assertSame(1, $timeouts[0]);
+        $this->assertLessThanOrEqual(0.75, $timeouts[1]);
+    }
+
+    public function testAServerWhichNeverAnswers()
+    {
+        // Connections are accepted by the system, but nothing responds to them.
+        $server = stream_socket_server('tcp://127.0.0.1:0');
+        $previous = getenv('MISSION_CONTROL_URL');
+        putenv('MISSION_CONTROL_URL=http://' . stream_socket_get_name($server, false));
+
+        try {
+            $start = hrtime(true);
+            $result = (new NotifyService('foo', 'bar'))->withTimeout(0.8)->send('Title', 'info', 'Message');
+            $seconds = (hrtime(true) - $start) / 1e9;
+        } finally {
+            putenv($previous === false ? 'MISSION_CONTROL_URL' : "MISSION_CONTROL_URL={$previous}");
+            fclose($server);
+        }
+
+        $this->assertFalse($result);
+        $this->assertGreaterThan(0.7, $seconds);
+        $this->assertLessThan(1.6, $seconds, 'The timeout was applied to each attempt');
+    }
+
+    public function testRetryDelaysVary()
+    {
+        $delays = [];
+
+        Sleep::whenFakingSleep(function ($duration) use (&$delays) {
+            $delays[] = $duration->totalMilliseconds;
+        });
+
+        Http::fake(['*' => Http::response('', 500)]);
+
+        for ($i = 0; $i < 20; $i++) {
+            $this->notify();
+        }
+
+        $this->assertCount(40, $delays);
+
+        foreach (array_chunk($delays, 2) as [$first, $second]) {
+            $this->assertTrue($first >= 50 && $first <= 150, "Waited {$first}ms");
+            $this->assertTrue($second >= 150 && $second <= 450, "Waited {$second}ms");
+        }
+
+        $this->assertGreaterThan(2, count(array_unique($delays)));
+    }
+
+    #[DataProvider('reports')]
+    public function testReportsCanBeDeferred($report, $path)
+    {
+        Http::fake(['*' => Http::response('', 422)]);
+
+        $deferred = [];
+        AbstractReportingService::deferUsing(function ($send) use (&$deferred) {
+            $deferred[] = $send;
+        });
+
+        $this->assertTrue($report('foo', 'bar'));
+        $this->assertCount(1, $deferred);
+        Http::assertNothingSent();
+
+        $deferred[0]();
+
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($request) => $request->url() === "https://missioncontrolapp.io/api/{$path}");
+        $this->assertStringContainsString("({$path}): 422", file_get_contents($this->log));
+
+        AbstractReportingService::deferUsing(null);
+
+        $this->assertFalse($report('foo', 'bar'));
+    }
+
+    #[DataProvider('reports')]
+    public function testMissingCredentialsAreNotDeferred($report)
+    {
+        AbstractReportingService::deferUsing(fn () => $this->fail('The report was deferred'));
+
+        $this->assertSame('Missing token', $this->thrownBy(fn () => $report(null, 'bar'))->getMessage());
+        $this->assertSame('Missing key', $this->thrownBy(fn () => $report('foo', null))->getMessage());
+    }
+
+    public function testLookupsAreNotDeferred()
+    {
+        Http::fake(['*' => Http::response(['ip' => true, 'country' => false])]);
+        AbstractReportingService::deferUsing(fn () => $this->fail('The lookup was deferred'));
+
+        $this->assertSame([true, false], (new SecurityService('foo', 'bar'))->lookup('1.1.1.1'));
+    }
+
+    /**
+     * The example in the README, for responses which succeed and those which do not.
+     */
+    public function testDeferringUntilAfterALaravelResponse()
+    {
+        Http::fake();
+        AbstractReportingService::deferUsing(fn ($send) => \Illuminate\Support\defer($send, always: true));
+
+        $before = [];
+
+        Route::get('report/{status}', function ($status) use (&$before) {
+            $this->notify();
+            $before[] = count(Http::recorded());
+
+            return response('', (int) $status);
+        });
+
+        $this->get('report/200')->assertStatus(200);
+        Http::assertSentCount(1);
+
+        $this->get('report/500')->assertStatus(500);
+        Http::assertSentCount(2);
+
+        $this->assertSame([0, 1], $before);
     }
 
     public function testInvalidCharactersDoNotLoseTheReport()
