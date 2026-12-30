@@ -3,6 +3,14 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](http://semver.org/).
 ----
 
+## [v3.6.1] - 2026-12-30
+
+### Build
+- bump nesbot/carbon constraint to ^3.17.0
+
+### Docs
+- update CI badge to workflow file
+
 ## [v3.6.0] - 2026-12-30
 
 ### Feature
