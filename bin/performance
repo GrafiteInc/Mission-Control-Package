@@ -1,18 +1,38 @@
 #!/usr/bin/env php
 <?php
 
-if (file_exists(__DIR__.'/vendor/autoload.php')) {
-    require __DIR__.'/vendor/autoload.php';
-} else {
-    require __DIR__.'/../vendor/autoload.php';
+$autoloaders = [
+    $_composer_autoload_path ?? null, // Run through vendor/bin
+    __DIR__ . '/../../../autoload.php', // Run directly, as a dependency
+    __DIR__ . '/../vendor/autoload.php', // Run directly, within this package
+];
+
+foreach (array_filter($autoloaders) as $autoloader) {
+    if (file_exists($autoloader)) {
+        require $autoloader;
+
+        break;
+    }
 }
 
-if (!isset($argv[1])) {
-    exit("You're missing a token");
+if (! class_exists(\Grafite\MissionControl\PerformanceService::class)) {
+    fwrite(STDERR, "Unable to find the Composer autoloader, have you run composer install?\n");
+    exit(1);
 }
 
-$token = $argv[1];
+$token = $argv[1] ?? '';
+$key = $argv[2] ?? '';
 
-$service = new \Grafite\MissionControl\PerformanceService($token);
+if ($token === '' || $key === '') {
+    $missing = $token === '' ? 'token' : 'project key';
 
-$service->sendPerformance();
+    fwrite(STDERR, "You're missing a {$missing}\nUsage: performance {API token} {Project Key}\n");
+    exit(2);
+}
+
+$service = new \Grafite\MissionControl\PerformanceService($token, $key);
+
+if (! $service->sendPerformance()) {
+    fwrite(STDERR, "Unable to send the performance report\n");
+    exit(1);
+}

@@ -2,7 +2,7 @@
 
 namespace Tests;
 
-use PHPUnit\Framework\TestCase;
+use Orchestra\Testbench\TestCase;
 use Illuminate\Support\Facades\Http;
 use Grafite\MissionControl\SecurityService;
 
@@ -24,6 +24,24 @@ class SecurityServiceTest extends TestCase
         $result = $this->service->recordThreat('invalid-ip', ['url' => 'who', 'query' => 'foo']);
 
         $this->assertEquals('invalid-ip', $result['type']);
+    }
+
+    public function testRecordThreatRedactsUrls()
+    {
+        Http::fake();
+
+        $original = $_SERVER;
+        $_SERVER['REQUEST_URI'] = '/login?password=leaked&q=<script>';
+        $_SERVER['QUERY_STRING'] = 'password=leaked&q=<script>';
+
+        try {
+            $result = $this->service->recordThreat('xss', []);
+        } finally {
+            $_SERVER = $original;
+        }
+
+        $this->assertSame('/login?password=[redacted]&q=<script>', $result['data']['report_uri']);
+        $this->assertSame('password=[redacted]&q=<script>', $result['data']['report_query']);
     }
 
     public function testLookup()

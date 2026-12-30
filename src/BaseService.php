@@ -2,11 +2,15 @@
 
 namespace Grafite\MissionControl;
 
-use Unirest\Request;
-
 class BaseService
 {
-    public function missionControlDomain($url)
+    /**
+     * Get the full URL of a Mission Control API path.
+     *
+     * @param  string  $url
+     * @return string
+     */
+    public function missionControlDomain(string $url)
     {
         $domain = 'https://missioncontrolapp.io';
 
@@ -17,7 +21,13 @@ class BaseService
         return "{$domain}/api/{$url}";
     }
 
-    public function error($message)
+    /**
+     * Write a message to the PHP error log.
+     *
+     * @param  string  $message
+     * @return bool
+     */
+    public function error(string $message)
     {
         return error_log($message);
     }

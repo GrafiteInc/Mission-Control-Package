@@ -2,65 +2,21 @@
 
 namespace Grafite\MissionControl;
 
-use Exception;
-use Illuminate\Support\Facades\Http;
-use Grafite\MissionControl\BaseService;
-use Illuminate\Http\Client\ConnectionException;
-
-class DependencyService extends BaseService
+class DependencyService extends AbstractReportingService
 {
-    public $token;
-
-    public $key;
-
-    public $curl;
-
-    protected $missionControlUrl;
-
-    public function __construct($token = null, $key = null)
-    {
-        $this->token = $token;
-        $this->key = $key;
-        $this->missionControlUrl = $this->missionControlDomain('status');
-    }
-
     /**
-     * Send the exception to Mission control.
+     * Send the state of the application's dependencies to Mission Control.
      *
-     * @param Exeption $exception
+     * @param  array<array-key, mixed>  $payload
+     * @return bool Whether Mission Control accepted the report.
      *
-     * @return bool
+     * @throws \Exception When the token or key is missing.
      */
     public function send(array $payload)
     {
-        $headers = [
-            'Authorization' => 'Bearer ' . $this->token,
-            'key' => $this->key,
-        ];
-
-        if (is_null($this->token)) {
-            throw new Exception("Missing token", 1);
-        }
-
-        if (is_null($this->key)) {
-            throw new Exception("Missing key", 1);
-        }
-
-        $query = [
+        return $this->deliver('status', [
             'type' => 'dependencies',
             'data' => $payload,
-        ];
-
-        try {
-            $response = Http::withHeaders($headers)->retry(3, 100)->post($this->missionControlUrl, $query);
-
-            if ($response->status() != 200) {
-                $this->error($response->reason());
-            }
-
-            return true;
-        } catch (ConnectionException $th) {
-            // There is no need to log this as an issue.
-        }
+        ]);
     }
 }
