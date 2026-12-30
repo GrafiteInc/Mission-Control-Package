@@ -3,6 +3,30 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](http://semver.org/).
 ----
 
+## [v3.6.0] - 2026-12-30
+
+### Feature
+- add timeouts, deferral, and improved JS reporting
+- support macOS CPU and require project key
+- add redaction and source control options
+
+### Ci
+- expand test matrix, add static analysis and docs
+
+### Test
+- add delivery, performance, and standalone tests
+- migrate Notify and Stats tests to Orchestra Testbench
+
+### Refactor
+- centralize reporting and harden rendering
+
+### Build
+- add illuminate/http and phpstan, remove traffic
+
+### Fix
+- escape endpoint values in rendered script
+- require patched carbon, guzzle and illuminate releases
+
 ## [v3.5.1] - 2026-12-23
 
 ### Fix
